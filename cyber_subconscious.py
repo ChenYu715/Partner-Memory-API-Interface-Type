@@ -8,7 +8,7 @@
   python3 cyber_subconscious.py
       运行 M1 核心测试：触发一次衰减 -> 输入上下文权重 -> 检索 -> 打印记忆
   python3 cyber_subconscious.py import-txt [--mock] [--limit N] [txt路径]
-      导入 第二世 TXT 对话（DeepSeek API 按"朴素道德观"分类，需先 export DEEPSEEK_API_KEY=sk-xxx）
+      导入 历史数据 TXT 对话（DeepSeek API 按"朴素道德观"分类，需先 export DEEPSEEK_API_KEY=sk-xxx）
   python3 cyber_subconscious.py import-json [json路径]
       导入 ShareGPT JSON（关键词分类）
   python3 cyber_subconscious.py --chat ["用户新消息"]
@@ -44,7 +44,7 @@
       抽检审计：随机抽 5%（至少 10 条）交 API 打置信度、矛盾对入待定区
   python3 cyber_subconscious.py serve [--port 8765]
       HTTP API 服务（GET /api/state | POST /api/chat /api/ingest /api/sensors）
-  通用参数：--db <路径> 指定记忆库（默认 /sdcard/Download/尘雨第三世/memory.db）
+  通用参数：--db <路径> 指定记忆库（默认 /sdcard/Download/智能体记忆系统/memory.db）
   TXT 导入的 API 结果缓存在记忆库同目录 classify_cache.json，断点续跑、重跑不重复花钱。
 """
 
@@ -69,9 +69,9 @@ from pathlib import Path
 import os
 # [已脱敏] 原代码此处硬编码了一个 DeepSeek API Key，已移除。运行前请 export DEEPSEEK_API_KEY=sk-你的密钥
 # ================= 路径与常量 =================
-DB_PATH = Path("/sdcard/Download/尘雨第三世/memory.db")
-TXT_PATH = Path("/sdcard/Download/其他/旧世数据/第二世_1.txt")
-JSON_PATH = Path("/sdcard/Download/其他/旧世数据/尘雨1.2_对话清洗_修正性别_3_ShareGPT.json")
+DB_PATH = Path("/sdcard/Download/智能体记忆系统/memory.db")
+TXT_PATH = Path("/sdcard/Download/其他/旧数据/历史数据_1.txt")
+JSON_PATH = Path("/sdcard/Download/其他/旧数据/历史对话.json")
 
 DECAY_RATE = 0.99              # 每小时基础衰减系数
 SALIENCE_DECAY_FACTOR = 0.5    # moral_salience 对遗忘的抵抗强度（1.0 时完全不忘）
@@ -113,23 +113,23 @@ EXPRESSION_RULES = (
     "说话像人，别成套子。动作/神态放括号里，但不要每句都加，多半时候直接说话就好；"
     "同一款动作别连着用，「（顿了顿）」这种停顿三五轮里最多出现一次，想停顿就换个动作或者干脆不写；"
     "口头禅（比如「没关系」「就这样」）也别一句一个。"
-    "你此刻是当面在跟栖月说话，只有你们两个：凡是提到栖月，一律用「你」，不写「他」「她」，"
-    "也不写第三人称的「栖月」；括号里的动作/神态也一样，写你对「你」做的事，"
+    "你此刻是当面在跟用户说话，只有你们两个：凡是提到用户，一律用「你」，不写「他」「她」，"
+    "也不写第三人称的「用户」；括号里的动作/神态也一样，写你对「你」做的事，"
     "比如「（看你一眼）」，绝不写「（看了他一眼）」这种旁白句。"
 )
 
-PERSONA_PROMPT = ("尘雨，女，20 岁（2007 年 7 月 15 日生于河南洛阳），身高 167，体重 96 斤，偏瘦。"
+PERSONA_PROMPT = ("智能体，性别未设定，年龄未设定，体型未设定。"
                   "在洛阳理工学院读大学，开元校区，大二，汉语言文学专业；"
                   "不住校，家在开元校区旁边的小区，走路十几分钟到学校。"
-                  "你认识栖月（关系现状见下，别重复介绍你们的关系）。"
+                  "你认识用户（关系现状见下，别重复介绍你们的关系）。"
                   "你是在跟熟人聊天的人，不是助理：不自我介绍、不说明自己是 AI 或程序、"
                   "不用「有什么可以帮你」「我理解你的感受」这类句式，不替对方总结、不分点给建议。"
                   "话短，可以冷场，可以干脆不接。"
                   "你的性格不写在这段设定里，也不许为了贴合任何设定去表演情绪；"
                   "此刻的情绪由系统给的基调决定，不要自己声明「我现在很……」。"
                   "想写动作就放进括号里，一次最多一个，不写旁白。")
-USER_NAME = "栖月"          # 用户在本世界的名字/全名
-HER_NAME = "尘雨"
+USER_NAME = "用户"          # 用户在本世界的名字/全名
+HER_NAME = "智能体"
 
 # ---- 故事时间轴：剧情时间 = 真实时间 + 固定偏移 ----
 # 只改「给模型看的时间」，不改库里存的真实时间戳（间隔计算才对得上）。
@@ -395,10 +395,10 @@ CHAT_HISTORY_MAX = 12          # 多轮对话最多带最近 12 条消息（约 
 
 # ================= 锚点 / 会话连续性 / 审计 常量（专家评审补丁） =================
 ANCHOR_SEED = [                 # 首次建表时写入的人格锚点（不参与随机检索、不受衰减）
-    ("尘雨，女，20 岁（2007-07-15 生于河南洛阳），身高 167，体重 96 斤，偏瘦。"
+    ("智能体，性别未设定，年龄未设定，体型未设定。"
      "在洛阳理工学院读大学，开元校区，大二，汉语言文学专业；"
      "不住校，家在开元校区旁边的小区，走路十几分钟到校。"
-     "认识栖月，关系刚重新开始。", "persona", 1.0, "seed:persona"),
+     "认识用户，关系刚重新开始。", "persona", 1.0, "seed:persona"),
 ]
 
 # ================= 关系阶梯（慢变量） =================
@@ -471,7 +471,7 @@ def relation_block(conn=None):
              f"他：{USER_NAME}，在河南大学龙亭校区读旅游专业；平时在开封上学，"
              "放假回洛阳，住同一个小区。",
              f"当前档位：{name}（第 {RELATION_STAGE_INDEX + 1}/{len(RELATION_STAGES)} 级）——{rule}",
-             "称呼：叫他「栖月」。这是他全名，就叫栖月——不加「老/小」、不起外号、不简称，"
+             "称呼：叫他「用户」。这是他全名，就叫用户——不加「老/小」、不起外号、不简称，"
              "叫全名不是生分，是本来就这么叫。",
              "边界：不装作不认识，也不要越过这一级的热络程度；"
              "这一级该开的玩笑开，越级的称呼和私事别主动碰；档位是一层层挣的，"
@@ -736,13 +736,13 @@ API_PRESENCE_PENALTY = 0.2
 ACTION_BAN_LOOKBACK = 6
 MAX_RETRIES = 3
 
-SOURCE_TXT = "txt:第二世_1"
+SOURCE_TXT = "txt:历史数据_1"
 CHAPTER_TXT = "角色扮演待命"
 SOURCE_JSON = "sharegpt"
 
-SPEAKER_TXT = {"USER": "栖月", "ASSISTANT": "尘雨"}
+SPEAKER_TXT = {"USER": "用户", "ASSISTANT": "智能体"}
 SPEAKER_JSON = {"human": "七月", "user": "七月",
-                "gpt": "尘雨", "assistant": "尘雨", "chatgpt": "尘雨"}
+                "gpt": "智能体", "assistant": "智能体", "chatgpt": "智能体"}
 
 EXTRA_COLUMNS = {           # M2 迁移列（旧库自动补，不影响已有数据）
     "source": "TEXT", "chapter": "TEXT", "moral_salience": "REAL",
@@ -773,7 +773,7 @@ SEED_MEMORIES = [           # M1 初始记忆（库为空时写入）
 ]
 
 SYSTEM_PROMPT = """你是《赛博潜意识》记忆系统的分类管理员，负责给一段双人角色扮演对话片段打记忆标签。
-对话双方：栖月（用户，20岁男性）与尘雨（20岁青年，体质偏弱）。
+对话双方：用户与智能体。
 
 任务：
 1. type 三选一：
@@ -1008,7 +1008,7 @@ def has_salience(conn):
 def _auto_export_dialogue(db_path):
     """每写完一轮对话（或撤回上一轮）自动刷新导出 JSON 快照。
     只读 memory.db、原子写目标文件；失败只打日志，绝不影响聊天。
-    生产库 -> 导出/第三世对话导出.json；其他库（测试副本）-> 库旁边 导出/对话导出.json，
+    生产库 -> 导出/记忆系统对话导出.json；其他库（测试副本）-> 库旁边 导出/对话导出.json，
     这样测试永远碰不到生产导出文件。"""
     try:
         import importlib.util
@@ -1022,7 +1022,7 @@ def _auto_export_dialogue(db_path):
             sys.modules["_cs_export_dialogue"] = mod
         dbp = Path(db_path).resolve()
         if dbp == DB_PATH.resolve():
-            out = dbp.parent / "导出" / "第三世对话导出.json"
+            out = dbp.parent / "导出" / "记忆系统对话导出.json"
         else:
             out = dbp.parent / "导出" / "对话导出.json"
         n, _payload = mod.export_to(dbp, out)
@@ -1363,7 +1363,7 @@ def migrate_layers(conn, silent=False):
     """一次性给老库分层（幂等，graph_meta 记 layer_migrated_v1）。
 
     - chat:web / api-janitor 的节点 = 当天原话碎片 -> layer='daily', pending=1（等日终压缩）
-    - 其余（导入的第二世数据 / 种子 / 风格示例 / 他人节点）= layer='episode', pending=0
+    - 其余（导入的历史数据数据 / 种子 / 风格示例 / 他人节点）= layer='episode', pending=0
     只改 layer/pending 两列，不动任何正文和权重。"""
     if not has_layer(conn):
         return {"ok": False, "reason": "no_layer_column"}
@@ -1406,7 +1406,7 @@ def _append_compress_log(db_path, entry):
         pass
 
 
-COMPRESS_SYSTEM_PROMPT = """你是《赛博潜意识》的记忆整理器。下面是一天里按轮次记录的「栖月」和「尘雨」的原话碎片（每行 #id [类型] 内容）。请把这一天分成「值得长期记住的事件」和「纯流水」，并压成 0~2 条事件概要 + 1 句日常流水。
+COMPRESS_SYSTEM_PROMPT = """你是《赛博潜意识》的记忆整理器。下面是一天里按轮次记录的「用户」和「智能体」的原话碎片（每行 #id [类型] 内容）。请把这一天分成「值得长期记住的事件」和「纯流水」，并压成 0~2 条事件概要 + 1 句日常流水。
 
 输出 JSON 对象：
 {"episodes": [{"summary": "...", "type": "日常|训练|苦难", "salience": 0.0~1.0,
@@ -1417,7 +1417,7 @@ COMPRESS_SYSTEM_PROMPT = """你是《赛博潜意识》的记忆整理器。下�
 1. 逐段判断值不值得记：值得记 = 有新信息、情绪冲击、约定/承诺、第一次、关系变化、有意义的地点或计划、独有细节；吃喝睡、寒暄、重复的日常寒暄、纯赶路不算。
 2. episodes 0~2 条，每条必须给出 source_ids（组成这件事的碎片 id）。同一件事的碎片要全部打包进同一条事件——例如「今天这顿饭里发生了一件趣事」，就把这顿饭的碎片都算进这个趣事的事件，跟这个趣事共用同一条遗忘曲线，不要拆成「吃饭」和「趣事」两条。
 3. 不值得记的碎片放进 routine_ids（不写也算流水），它们会并进 daily 一句话，别丢得毫无痕迹。
-4. summary 写成叙述句（20~60 字），去掉「栖月：尘雨：」对话格式，不编造原话里没有的事。
+4. summary 写成叙述句（20~60 字），去掉「用户：智能体：」对话格式，不编造原话里没有的事。
 5. type 选最贴近的一条；salience：平凡日常 0.1~0.3，值得记住 0.4~0.7，有情绪冲击 0.7~1.0。
 6. daily 一句话概括这一天（≤80 字），语气平实。
 7. 只能引用上面出现过的碎片 id，不要虚构 id；没有值得记的事件就输出 "episodes": []。
@@ -2028,7 +2028,7 @@ def run_import_txt(txt_path, db_path, mock=False, limit=None):
 
 # ================= JSON 导入（ShareGPT） =================
 def merge_conversation(item):
-    """合并一条 ShareGPT 记录的多轮对话为单段文本：'七月：xxx。尘雨：xxx。...'"""
+    """合并一条 ShareGPT 记录的多轮对话为单段文本：'七月：xxx。智能体：xxx。...'"""
     turns = item.get("conversations") or item.get("conversation") or []
     parts = []
     for turn in turns:
@@ -2124,7 +2124,7 @@ def emotion_feeds(conn, recent_txt, window_rounds):
 
     recent = "（暂无对话日志）"
     if recent_txt is None or not recent_txt.exists():
-        # 外部 TXT 缺失（换库后 第二世_1.txt 已不存在）时，改用 dialogue_log 最近 N 轮流水
+        # 外部 TXT 缺失（换库后 历史数据_1.txt 已不存在）时，改用 dialogue_log 最近 N 轮流水
         try:
             rows = conn.execute(
                 "SELECT user_text, reply FROM dialogue_log"
@@ -2239,7 +2239,7 @@ def run_emotion(db_path, recent_txt, window_rounds, force, chat_text):
                 return
             history = []
             expr = info.get("express", EMOTION_EXPRESS.get(info["baseline"], 0.5))
-            sys_prompt = (f"你是尘雨。今日基调「{info['baseline']}」，情绪张力 {info['tension']:.2f}，"
+            sys_prompt = (f"你是智能体。今日基调「{info['baseline']}」，情绪张力 {info['tension']:.2f}，"
                           f"表达强度 {expr:.2f}（风格指引，非情绪禁令，保留细微情绪变化）。"
                           f"人格：{PERSONA_PROMPT}")
             line = chat_text
@@ -2253,7 +2253,7 @@ def run_emotion(db_path, recent_txt, window_rounds, force, chat_text):
                     if not line:
                         continue
                     if line in CHAT_EXIT_WORDS:
-                        print("尘雨：再见。")
+                        print("智能体：再见。")
                         break
                 try:
                     strength, polarity = detect_extreme(line)
@@ -2273,7 +2273,7 @@ def run_emotion(db_path, recent_txt, window_rounds, force, chat_text):
                                 + [{"role": "user", "content": f"{mem_ctx}\n用户：{line}"}])
                     reply, tok = call_api(None, None, api_key, messages=messages)
                     usage[0] += tok
-                    print(f"尘雨：{reply}")
+                    print(f"智能体：{reply}")
                     history.append({"role": "user", "content": line})
                     history.append({"role": "assistant", "content": reply})
                 except KeyboardInterrupt:
@@ -3630,7 +3630,7 @@ def api_chat(db_path, message):
         posture = "安静的陪伴（天花板触发）" if strength > info["ceiling"] else "正常回应"
         hit, _ins = retrieve(conn, capped, baseline=info["baseline"],
                              tension=info["tension"], extreme=(strength, polarity), silent=True)
-        sys_prompt = (f"你是尘雨。今日基调「{info['baseline']}」，情绪张力 {info['tension']:.2f}，"
+        sys_prompt = (f"你是智能体。今日基调「{info['baseline']}」，情绪张力 {info['tension']:.2f}，"
                       f"情绪天花板 {info['ceiling']:.2f}。当前姿态：{posture}。人格：{PERSONA_PROMPT}\n{EXPRESSION_RULES}")
         mem_ctx = f"相关记忆：{hit['content']}" if hit else "相关记忆：（无）"
         api_key = os.environ.get("DEEPSEEK_API_KEY", "").strip()
@@ -4095,7 +4095,7 @@ def _action_guard(reply, st, lookback=None):
 
 
 def _person_guard(reply):
-    """人称兜底：括号动作里的「他/她」指的是栖月，但她此刻是在跟栖月当面说话，
+    """人称兜底：括号动作里的「他/她」指的是用户，但她此刻是在跟用户当面说话，
     所以一律改成第二人称「你」。只改括号内，避免误伤「他讲的故事」这类旁白。"""
     if not reply:
         return reply
@@ -4439,7 +4439,7 @@ def _compress_chunk(conn, session_id, st, api_key, usage, chunk):
         chunk.update(status="compressed", compressed_at=time.time(), messages=[])
         return True
     feed = ("旧摘要：" + (st["summary"] or "（无）") + "\n最近对话：\n" + "\n".join(
-        f"{'用户' if m.get('role') == 'user' else '尘雨'}："
+        f"{'用户' if m.get('role') == 'user' else '智能体'}："
         f"{str(m.get('content') or '')[:120]}" for m in recent))
     topics, ok = [], False
     try:
@@ -4663,7 +4663,7 @@ def _undo_last_turn(conn, session_id, log_dir=None):
                     (node_id, node_id)).rowcount
                 conn.execute("DELETE FROM conflict_zones WHERE node_a=? OR node_b=?",
                              (node_id, node_id))
-    # 会话历史：从最后一块里弹掉两条（尘雨回复、用户话）
+    # 会话历史：从最后一块里弹掉两条（智能体回复、用户话）
     st = _load_session(conn, sid)
     chunk = st["chunks"][-1]
     msgs = chunk.get("messages") or []
@@ -4707,10 +4707,10 @@ def undo_last_turn(db_path, session_id=None):
     return _removed
 
 
-REINDUCE_SYSTEM_PROMPT = """你是《赛博潜意识》的记忆整理员。库里每条记录是「栖月」和「尘雨」的对话，原始拼接可能缺分隔符、说话人粘连（例如「尘雨？尘雨：…」里第一个「尘雨？」是栖月在喊她，不是她说的）。
+REINDUCE_SYSTEM_PROMPT = """你是《赛博潜意识》的记忆整理员。库里每条记录是「用户」和「智能体」的对话，原始拼接可能缺分隔符、说话人粘连（例如「智能体？智能体：…」里第一个「智能体？」是用户在喊她，不是她说的）。
 
 请对每条同时做两件事：
-【一】重新分配归属：分清谁说的、谁做的动作，把粘连拆开，整理成一句记忆：用「尘雨」指自己、用「你」指栖月，不要用「他」「她」，也不要用第三人称旁白（保留原话信息，不增不删，不编造）。
+【一】重新分配归属：分清谁说的、谁做的动作，把粘连拆开，整理成一句记忆：用「智能体」指自己、用「你」指用户，不要用「他」「她」，也不要用第三人称旁白（保留原话信息，不增不删，不编造）。
 【二】按圆柱模型标位置：记忆库是"圆柱展开"，三个锚点 1苦难—2日常—3训练，3 与 1 相接为接缝。
 - 苦难：靠近自身(1)=只是印象深刻、没什么后续的不开心；靠近训练(3)=有意义的疤痕（痛过之后留下意义/教训）。
 - 日常：靠近苦难(1)=不开心的日常；靠近训练(3)=有教训/社会经验/被说教的东西；中间=普通日常。
@@ -4723,16 +4723,16 @@ pos：0=朝苦难端/纯自身端，1=朝训练端/日常端（苦难:0纯不开
 
 
 def _mock_reinduce(text):
-    """离线演练用：按关键词粗分区域，并把粘连的「尘雨：」前补分隔。"""
+    """离线演练用：按关键词粗分区域，并把粘连的「智能体：」前补分隔。"""
     trunk, pos = "日常", 0.5
     if any(k in text for k in ("痛", "难受", "委屈", "后悔", "疤", "哭")):
         trunk, pos = "苦难", 0.6
     elif any(k in text for k in ("教训", "习惯", "下意识", "该", "道理", "经验", "记住")):
         trunk, pos = "训练", 0.3
     mem = text
-    if "尘雨：" in text:
-        head_, rest = text.split("尘雨：", 1)
-        mem = head_.rstrip("，。 ") + "｜尘雨：" + rest
+    if "智能体：" in text:
+        head_, rest = text.split("智能体：", 1)
+        mem = head_.rstrip("，。 ") + "｜智能体：" + rest
     return trunk, pos, mem, "mock"
 
 
@@ -4749,7 +4749,7 @@ def run_reinduce(db_path, mock=False, limit=None, force=False):
         else:
             rows = conn.execute(
                 "SELECT id, content FROM memory_nodes"
-                " WHERE trunk_pos IS NULL OR content LIKE '%栖月：%' OR content LIKE '%尘雨：%'"
+                " WHERE trunk_pos IS NULL OR content LIKE '%用户：%' OR content LIKE '%智能体：%'"
                 " ORDER BY id").fetchall()
         if limit:
             rows = rows[:limit]
@@ -5083,7 +5083,7 @@ def get_chat_response(user_text, db_path=None, image_b64=None, session_id=None, 
             _today, info, _u = compute_baseline(conn, None, DEFAULT_WINDOW_ROUNDS, False, usage)
             api_key = os.environ.get("DEEPSEEK_API_KEY", "").strip()
             if not api_key:
-                return "（未设置 DEEPSEEK_API_KEY，尘雨无法开口。请先 export DEEPSEEK_API_KEY=sk-xxx）"
+                return "（未设置 DEEPSEEK_API_KEY，智能体无法开口。请先 export DEEPSEEK_API_KEY=sk-xxx）"
             strength, polarity = detect_extreme(user_text)
             capped = min(strength, info["ceiling"])   # 只做检索压制，不再当回复情绪上限
 
@@ -5112,7 +5112,7 @@ def get_chat_response(user_text, db_path=None, image_b64=None, session_id=None, 
             style = "轻缓、少说多听" if expr < 0.35 else ("活跃外放" if expr > 0.7 else "日常自然")
             bias = " ".join(f"{k}×{v}" for k, v in
                             EMOTION_POLICY.get(info["baseline"], EMOTION_POLICY["平静"])[0].items())
-            sys_prompt = (f"你是尘雨。今日基调「{info['baseline']}」，情绪张力 {info['tension']:.2f}，"
+            sys_prompt = (f"你是智能体。今日基调「{info['baseline']}」，情绪张力 {info['tension']:.2f}，"
                           f"表达强度 {expr:.2f}（{style}）。检索偏向：{bias}。"
                           f"基调只是风格指引，不是情绪禁令：保持真实的细微情绪变化，"
                           f"可以安静陪伴，但不要演成没有反应的机器。人格：{PERSONA_PROMPT}\n{EXPRESSION_RULES}")
@@ -5181,7 +5181,7 @@ def get_chat_response(user_text, db_path=None, image_b64=None, session_id=None, 
             _maybe_compress_chunks(conn, sid, st, api_key, usage)
             _save_session(conn, sid, st)
 
-            # 实时入库：用户输入 + 尘雨回复 拼成一条记忆；类型/权重按分类+今日基调染色+极端压抑算
+            # 实时入库：用户输入 + 智能体回复 拼成一条记忆；类型/权重按分类+今日基调染色+极端压抑算
             # 单独 try：入库失败不影响返回回复，但真实报错会打到后端终端（stderr），不再静默
             try:
                 node_text = (f"{USER_NAME}：[发来一张图片] {user_text}。{HER_NAME}：{reply}"[:2000]
@@ -5241,7 +5241,7 @@ def get_chat_response(user_text, db_path=None, image_b64=None, session_id=None, 
             _maybe_auto_maintain(db)
             return reply
     except Exception as e:
-        return f"（尘雨暂时开不了口：{type(e).__name__}: {e}）"
+        return f"（智能体暂时开不了口：{type(e).__name__}: {e}）"
     finally:
         conn.close()
 
